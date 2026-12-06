@@ -30,10 +30,10 @@ TrainingTrack helps users organize work in a Kanban board, manage deadlines, and
 | --- | --- |
 | Server | Python, Flask |
 | Data | SQLite with parameterized SQL queries |
-| Authentication | Flask sessions, Werkzeug password hashing |
+| Authentication | Flask sessions, Werkzeug password hashing, CSRF protection, Flask-Limiter |
 | Frontend | HTML, CSS, vanilla JavaScript |
 | Testing | Python `unittest`, Flask test client |
-| CI | GitHub Actions |
+| CI | GitHub Actions (Python 3.11–3.13) |
 
 ## Run locally
 
@@ -155,14 +155,25 @@ TrainingTrack/
     └── tests.yml          # Automated test workflow
 ```
 
+## Docker deployment
+
+Docker Compose runs the Flask application with Gunicorn, a persistent SQLite volume, and Redis-backed rate-limit storage.
+
+1. Copy `.env.example` to `.env`.
+2. Generate a private key with `python -c "import secrets; print(secrets.token_hex(32))"` and place it in `.env` as `SECRET_KEY`.
+3. Start the stack with `docker compose up --build -d`.
+4. Open `http://localhost:5000`. Stop it with `docker compose down`; the named database volume is retained. Use `docker compose down -v` only when you intentionally want to delete the database volume.
+
+For a public HTTPS deployment, set `COOKIE_SECURE=1` and terminate TLS at a trusted reverse proxy. Keep `.env` private and never commit it.
+
 ## Security and deployment notes
 
-- Passwords are stored as hashes, not plaintext.
+- Passwords must be 8–128 characters and are stored as hashes, not plaintext.
 - SQL queries use parameters, and task reads/updates/deletes are scoped to the signed-in user.
 - A strong `SECRET_KEY` is mandatory; enable `COOKIE_SECURE=1` when serving over HTTPS.
 - CSRF tokens are required for all state-changing form and JSON API requests.
 - Login and registration are throttled (5 and 3 attempts per minute per client IP, respectively).
-- The default `memory://` rate-limit store is suitable only for a single-process development run. Configure a shared backend such as Redis through `RATELIMIT_STORAGE_URI` for multi-worker deployments.
+- The default `memory://` rate-limit store is suitable only for a single-process development run. Configure a shared backend such as Redis through `RATELIMIT_STORAGE_URI` for multi-worker deployments; the provided Compose stack configures Redis.
 - Use a production WSGI server and HTTPS for deployment; Flask's built-in server is intended for local development.
 - This is a learning project, not a production security certification. Review deployment settings, logging, backups, monitoring, and abuse controls before public production use.
 
