@@ -20,6 +20,8 @@ TrainingTrack helps users organize work in a Kanban board, manage deadlines, and
 - **Progress dashboard:** review task counts, overdue work, and completion rate.
 - **Responsive UI:** mobile-friendly layout with light and dark themes.
 - **JSON API:** CRUD endpoints, statistics, and a health check.
+- **Request protection:** session-bound CSRF tokens protect form and API state changes.
+- **Authentication throttling:** login and registration attempts are rate limited.
 - **Regression checks:** automated tests run through GitHub Actions.
 
 ## Technology
@@ -28,10 +30,10 @@ TrainingTrack helps users organize work in a Kanban board, manage deadlines, and
 | --- | --- |
 | Server | Python, Flask |
 | Data | SQLite with parameterized SQL queries |
-| Authentication | Flask sessions, Werkzeug password hashing |
+| Authentication | Flask sessions, Werkzeug password hashing, CSRF protection, Flask-Limiter |
 | Frontend | HTML, CSS, vanilla JavaScript |
 | Testing | Python `unittest`, Flask test client |
-| CI | GitHub Actions |
+| CI | GitHub Actions (Python 3.11–3.13) |
 
 ## Run locally
 
@@ -68,7 +70,7 @@ python -m pip install -r requirements.txt
 
 ### 3. Configure the application
 
-Set a unique secret key before running the app. Keep it private and do not commit it to Git.
+Set a unique secret key before running the app. The application will refuse to start without it. Keep it private and do not commit it to Git.
 
 **Windows PowerShell**
 ```powershell
@@ -88,11 +90,14 @@ Optional configuration:
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
-| `SECRET_KEY` | Flask session signing key | Development fallback in `app.py`; set explicitly for any deployment |
+| `SECRET_KEY` | Flask session signing key | Required; no built-in fallback |
 | `PORT` | Local server port | `5000` |
 | `FLASK_DEBUG` | Enable Flask debug mode | `0` |
 | `COOKIE_SECURE` | Mark session cookie as HTTPS-only | `0` |
 | `TRAININGTRACK_DB` | Database file path | `trainingtrack.db` in the project directory |
+| `RATELIMIT_STORAGE_URI` | Flask-Limiter storage backend | `memory://` (single-process development only) |
+| `RATELIMIT_ENABLED` | Enable authentication rate limits | `1` (enabled) |
+| `TRUSTED_PROXY_HOPS` | Number of trusted reverse-proxy hops for client IP/protocol headers | `0` (trust no forwarded headers) |
 
 ## API reference
 
@@ -129,7 +134,7 @@ Supported categories: `Frontend`, `Backend`, `JavaScript`, `Testing`, `Documenta
 python -m unittest discover -s tests -v
 ```
 
-The test suite covers health checks, authentication requirements, task creation and category validation, per-user task isolation, and dashboard statistics. GitHub Actions runs the regression suite for pushes to the main branch and pull requests.
+The test suite covers health checks, authentication requirements, CSRF rejection, task creation and validation (including malformed field types and dates), update/delete operations, per-user task isolation, and dashboard statistics. GitHub Actions runs the regression suite for pushes to main and pull requests.
 
 ## Project structure
 
@@ -151,13 +156,27 @@ TrainingTrack/
     └── tests.yml          # Automated test workflow
 ```
 
+## Docker deployment
+
+Docker Compose runs the Flask application with Gunicorn, a persistent SQLite volume, and Redis-backed rate-limit storage.
+
+1. Copy `.env.example` to `.env`.
+2. Generate a private key with `python -c "import secrets; print(secrets.token_hex(32))"` and place it in `.env` as `SECRET_KEY`.
+3. Start the stack with `docker compose up --build -d`.
+4. Open `http://localhost:5000`. Stop it with `docker compose down`; the named database volume is retained. Use `docker compose down -v` only when you intentionally want to delete the database volume.
+
+For a public HTTPS deployment, set `COOKIE_SECURE=1` and terminate TLS at a trusted reverse proxy. Keep `.env` private and never commit it.
+
 ## Security and deployment notes
 
-- Passwords are stored as hashes, not plaintext.
+- Passwords must be 8–128 characters and are stored as hashes, not plaintext.
 - SQL queries use parameters, and task reads/updates/deletes are scoped to the signed-in user.
-- Set a strong, private `SECRET_KEY` for deployments and enable `COOKIE_SECURE=1` when serving over HTTPS.
+- A strong `SECRET_KEY` is mandatory; enable `COOKIE_SECURE=1` when serving over HTTPS.
+- CSRF tokens are required for all state-changing form and JSON API requests.
+- Login and registration are throttled (5 and 3 attempts per minute per client IP, respectively). Behind a reverse proxy, set `TRUSTED_PROXY_HOPS` to the exact number of trusted proxy hops; leave it at `0` if the app is directly exposed. Never trust forwarded headers from untrusted clients.
+- The default `memory://` rate-limit store is suitable only for a single-process development run. Configure a shared backend such as Redis through `RATELIMIT_STORAGE_URI` for multi-worker deployments; the provided Compose stack configures Redis.
 - Use a production WSGI server and HTTPS for deployment; Flask's built-in server is intended for local development.
-- This is a learning project. Before public production use, add CSRF protection for form/session-authenticated state changes, rate limiting for authentication endpoints, and a deployment-specific configuration review.
+- This is a learning project, not a production security certification. Review deployment settings, logging, backups, monitoring, and abuse controls before public production use.
 
 ## License
 

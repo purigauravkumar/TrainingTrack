@@ -31,9 +31,10 @@
       </div>
       {% if error %}<div class="alert">{{ error }}</div>{% endif %}
       <form class="auth-form" method="post" action="{{ url_for('register_post') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Full name<input type="text" name="name" value="{{ name|default('') }}" placeholder="Your name" maxlength="60" autocomplete="name" required></label>
         <label>Email<input type="email" name="email" value="{{ email|default('') }}" placeholder="you@example.com" maxlength="120" autocomplete="email" required></label>
-        <label>Password<input type="password" name="password" placeholder="At least 6 characters" minlength="6" autocomplete="new-password" required></label>
+        <label>Password<input type="password" name="password" placeholder="At least 6 characters" minlength="8" maxlength="128" autocomplete="new-password" required></label>
         <button class="primary full" type="submit">Create account</button>
       </form>
       <p class="auth-switch">Already have an account? <a href="{{ url_for('login') }}">Sign in</a></p>

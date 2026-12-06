@@ -10,10 +10,12 @@ const $ = (id) => document.getElementById(id);
 
 const api = {
   async request(url, options = {}) {
-    const response = await fetch(url, {
-      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-      ...options,
-    });
+    const method = (options.method || 'GET').toUpperCase();
+    const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+      headers['X-CSRF-Token'] = document.querySelector('meta[name="csrf-token"]').content;
+    }
+    const response = await fetch(url, { ...options, headers });
     const contentType = response.headers.get('content-type') || '';
     const body = contentType.includes('application/json') ? await response.json() : await response.text();
     if (!response.ok) throw new Error(body?.error || 'Something went wrong.');

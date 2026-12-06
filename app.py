@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import os
+import re
+import secrets
 import sqlite3
 from datetime import date
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, g, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, abort, g, jsonify, redirect, render_template, request, session, url_for
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -19,14 +24,62 @@ MAX_TITLE_LENGTH = 80
 MAX_CATEGORY_LENGTH = 40
 MAX_NOTES_LENGTH = 500
 
+secret_key = os.getenv("SECRET_KEY")
+if not secret_key:
+    raise RuntimeError("Set a strong SECRET_KEY environment variable before starting TrainingTrack.")
+
 app = Flask(__name__)
 app.config.update(
-    SECRET_KEY=os.getenv("SECRET_KEY", "trainingtrack-dev-secret-change-me"),
+    SECRET_KEY=secret_key,
     MAX_CONTENT_LENGTH=64 * 1024,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE", "0") == "1",
+    RATELIMIT_STORAGE_URI=os.getenv("RATELIMIT_STORAGE_URI", "memory://"),
+    RATELIMIT_ENABLED=os.getenv("RATELIMIT_ENABLED", "1") != "0",
+    RATELIMIT_HEADERS_ENABLED=True,
 )
+trusted_proxy_hops = int(os.getenv("TRUSTED_PROXY_HOPS", "0"))
+if trusted_proxy_hops < 0 or trusted_proxy_hops > 5:
+    raise RuntimeError("TRUSTED_PROXY_HOPS must be between 0 and 5.")
+if trusted_proxy_hops:
+    # Trust forwarded client IP/protocol headers only when the exact proxy-hop
+    # count is configured by the operator; never trust arbitrary client headers.
+    app.wsgi_app = ProxyFix(
+        app.wsgi_app,
+        x_for=trusted_proxy_hops,
+        x_proto=trusted_proxy_hops,
+    )
+
+limiter = Limiter(get_remote_address, app=app, default_limits=[])
+
+
+def csrf_token() -> str:
+    """Return a per-session CSRF token for forms and JavaScript requests."""
+    token = session.get("csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["csrf_token"] = token
+    return token
+
+
+@app.context_processor
+def inject_csrf_token():
+    return {"csrf_token": csrf_token}
+
+
+@app.before_request
+def protect_state_changes():
+    """Reject cross-site state-changing requests without a valid session token."""
+    if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
+        return None
+    expected = session.get("csrf_token")
+    supplied = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
+    if not expected or not supplied or not secrets.compare_digest(expected, supplied):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "CSRF token missing or invalid"}), 400
+        abort(400, description="CSRF token missing or invalid")
+    return None
 
 
 def get_db() -> sqlite3.Connection:
@@ -153,10 +206,10 @@ def validate_registration(name: str, email: str, password: str) -> str | None:
         return "All fields are required."
     if len(name) > 60:
         return "Name must be 60 characters or fewer."
-    if "@" not in email or len(email) > 120:
+    if len(email) > 120 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         return "Enter a valid email address."
-    if len(password) < 6:
-        return "Password must be at least 6 characters."
+    if len(password) < 8 or len(password) > 128:
+        return "Password must be between 8 and 128 characters."
     return None
 
 
@@ -193,19 +246,21 @@ def validate_task_payload(data: dict[str, Any], partial: bool = False) -> tuple[
         clean["category"] = value
 
     if "status" in data:
-        if data["status"] not in ALLOWED_STATUS:
+        if not isinstance(data["status"], str) or data["status"] not in ALLOWED_STATUS:
             return None, f"status must be one of: {', '.join(sorted(ALLOWED_STATUS))}"
         clean["status"] = data["status"]
 
     if "priority" in data:
-        if data["priority"] not in ALLOWED_PRIORITY:
+        if not isinstance(data["priority"], str) or data["priority"] not in ALLOWED_PRIORITY:
             return None, f"priority must be one of: {', '.join(sorted(ALLOWED_PRIORITY))}"
         clean["priority"] = data["priority"]
 
     if "due_date" in data:
-        value = data["due_date"] or ""
+        value = data["due_date"]
+        if not isinstance(value, str):
+            return None, "due_date must use YYYY-MM-DD format"
         if value:
-            if not isinstance(value, str):
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
                 return None, "due_date must use YYYY-MM-DD format"
             try:
                 date.fromisoformat(value)
@@ -252,6 +307,7 @@ def login():
 
 
 @app.post("/login")
+@limiter.limit("5 per minute")
 def login_post():
     email = str(request.form.get("email", "")).strip().lower()
     password = str(request.form.get("password", ""))
@@ -275,6 +331,7 @@ def register():
 
 
 @app.post("/register")
+@limiter.limit("3 per minute")
 def register_post():
     name = str(request.form.get("name", "")).strip()
     email = str(request.form.get("email", "")).strip().lower()
@@ -468,6 +525,13 @@ def health():
 @app.errorhandler(413)
 def request_too_large(error):
     return jsonify({"error": "request body is too large"}), 413
+
+
+@app.errorhandler(400)
+def bad_request(error):
+    if request.path.startswith("/api/"):
+        return jsonify({"error": getattr(error, "description", "bad request")}), 400
+    return error
 
 
 with app.app_context():
