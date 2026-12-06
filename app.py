@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import sqlite3
 from datetime import date
@@ -192,10 +193,10 @@ def validate_registration(name: str, email: str, password: str) -> str | None:
         return "All fields are required."
     if len(name) > 60:
         return "Name must be 60 characters or fewer."
-    if "@" not in email or len(email) > 120:
+    if len(email) > 120 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         return "Enter a valid email address."
-    if len(password) < 6:
-        return "Password must be at least 6 characters."
+    if len(password) < 8 or len(password) > 128:
+        return "Password must be between 8 and 128 characters."
     return None
 
 
@@ -246,6 +247,8 @@ def validate_task_payload(data: dict[str, Any], partial: bool = False) -> tuple[
         if not isinstance(value, str):
             return None, "due_date must use YYYY-MM-DD format"
         if value:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+                return None, "due_date must use YYYY-MM-DD format"
             try:
                 date.fromisoformat(value)
             except ValueError:
