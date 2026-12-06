@@ -34,6 +34,7 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE", "0") == "1",
     RATELIMIT_STORAGE_URI=os.getenv("RATELIMIT_STORAGE_URI", "memory://"),
+    RATELIMIT_ENABLED=os.getenv("RATELIMIT_ENABLED", "1") != "0",
     RATELIMIT_HEADERS_ENABLED=True,
 )
 limiter = Limiter(get_remote_address, app=app, default_limits=[])
