@@ -8,6 +8,8 @@ from pathlib import Path
 _TEST_DIR = tempfile.TemporaryDirectory()
 os.environ["TRAININGTRACK_DB"] = str(Path(_TEST_DIR.name) / "test_trainingtrack.db")
 os.environ["SECRET_KEY"] = "test-only-secret-key"
+# Keep functional tests deterministic; rate limiting is configured separately in deployment.
+os.environ["RATELIMIT_ENABLED"] = "0"
 
 from app import app, get_db  # noqa: E402
 
@@ -15,7 +17,6 @@ from app import app, get_db  # noqa: E402
 class TrainingTrackTests(unittest.TestCase):
     def setUp(self):
         app.config.update(TESTING=True, SECRET_KEY="test-only-secret-key")
-        app.config.update(RATELIMIT_ENABLED=False)
         self.client = app.test_client()
         with self.client.session_transaction() as session:
             session["csrf_token"] = "test-csrf-token"
@@ -54,6 +55,7 @@ class TrainingTrackTests(unittest.TestCase):
                 "status": "Pending",
                 "notes": "Created by automated test",
             },
+            headers={"X-CSRF-Token": "test-csrf-token"},
         )
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.get_json()["category"], "Other")
@@ -62,6 +64,7 @@ class TrainingTrackTests(unittest.TestCase):
         response = self.client.post(
             "/api/tasks",
             json={"title": "Unsupported category", "category": "Performance"},
+            headers={"X-CSRF-Token": "test-csrf-token"},
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("category must be one of", response.get_json()["error"])
