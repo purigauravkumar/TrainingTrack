@@ -30,3 +30,17 @@ jobs:
         run: python -m compileall -q app.py reset_db.py tests
       - name: Run regression tests
         run: python -m unittest discover -s tests -v
+
+  container-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Prepare container environment
+        run: |
+          cp .env.example .env
+          sed -i 's/replace-with-a-long-random-secret/ci-only-secret-key-not-for-production/' .env
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet
+      - name: Build application image
+        run: docker build --tag trainingtrack:ci .
