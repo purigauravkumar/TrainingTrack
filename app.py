@@ -11,6 +11,7 @@ from typing import Any
 from flask import Flask, abort, g, jsonify, redirect, render_template, request, session, url_for
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -38,6 +39,18 @@ app.config.update(
     RATELIMIT_ENABLED=os.getenv("RATELIMIT_ENABLED", "1") != "0",
     RATELIMIT_HEADERS_ENABLED=True,
 )
+trusted_proxy_hops = int(os.getenv("TRUSTED_PROXY_HOPS", "0"))
+if trusted_proxy_hops < 0 or trusted_proxy_hops > 5:
+    raise RuntimeError("TRUSTED_PROXY_HOPS must be between 0 and 5.")
+if trusted_proxy_hops:
+    # Trust forwarded client IP/protocol headers only when the exact proxy-hop
+    # count is configured by the operator; never trust arbitrary client headers.
+    app.wsgi_app = ProxyFix(
+        app.wsgi_app,
+        x_for=trusted_proxy_hops,
+        x_proto=trusted_proxy_hops,
+    )
+
 limiter = Limiter(get_remote_address, app=app, default_limits=[])
 
 
