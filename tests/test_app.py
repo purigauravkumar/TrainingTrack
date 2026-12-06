@@ -31,6 +31,9 @@ class TrainingTrackTests(unittest.TestCase):
             headers={"X-CSRF-Token": "test-csrf-token"},
         )
         self.assertEqual(response.status_code, 302)
+        # Registration clears the session; restore the test CSRF token afterwards.
+        with self.client.session_transaction() as session:
+            session["csrf_token"] = "test-csrf-token"
 
     def test_health_endpoint(self):
         response = self.client.get("/health")
