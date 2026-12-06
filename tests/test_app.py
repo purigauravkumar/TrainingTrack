@@ -125,6 +125,91 @@ class TrainingTrackTests(unittest.TestCase):
         self.assertEqual(deleted.status_code, 200)
         self.assertEqual(self.client.get(f"/api/tasks/{task_id}").status_code, 404)
 
+    def test_login_requires_csrf_and_rejects_bad_credentials(self):
+        anonymous = app.test_client()
+        page = anonymous.get("/login")
+        self.assertEqual(page.status_code, 200)
+        missing_token = anonymous.post(
+            "/login",
+            data={"email": "nobody@example.com", "password": "incorrect-password"},
+        )
+        self.assertEqual(missing_token.status_code, 400)
+        with anonymous.session_transaction() as session:
+            token = session["csrf_token"]
+        bad_login = anonymous.post(
+            "/login",
+            data={"email": "nobody@example.com", "password": "incorrect-password"},
+            headers={"X-CSRF-Token": token},
+        )
+        self.assertEqual(bad_login.status_code, 401)
+
+    def test_registration_rejects_short_password(self):
+        anonymous = app.test_client()
+        anonymous.get("/register")
+        with anonymous.session_transaction() as session:
+            token = session["csrf_token"]
+        response = anonymous.post(
+            "/register",
+            data={"name": "New User", "email": "new@example.com", "password": "short"},
+            headers={"X-CSRF-Token": token},
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_malformed_json_is_rejected(self):
+        response = self.client.post(
+            "/api/tasks",
+            data="{not valid json",
+            content_type="application/json",
+            headers={"X-CSRF-Token": "test-csrf-token"},
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_date_must_use_iso_calendar_format(self):
+        response = self.client.post(
+            "/api/tasks",
+            json={"title": "Date format", "category": "Other", "due_date": "20261206"},
+            headers={"X-CSRF-Token": "test-csrf-token"},
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_empty_update_is_rejected(self):
+        task_id = self.client.get("/api/tasks").get_json()[0]["id"]
+        response = self.client.put(
+            f"/api/tasks/{task_id}",
+            json={},
+            headers={"X-CSRF-Token": "test-csrf-token"},
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_task_not_found_for_unknown_id(self):
+        response = self.client.get("/api/tasks/999999")
+        self.assertEqual(response.status_code, 404)
+
+    def test_another_user_cannot_update_or_delete_task(self):
+        task_id = self.client.get("/api/tasks").get_json()[0]["id"]
+        other = app.test_client()
+        with other.session_transaction() as session:
+            session["csrf_token"] = "other-csrf-token"
+        registered = other.post(
+            "/register",
+            data={"name": "Other User", "email": "other@example.com", "password": "correct-horse"},
+            headers={"X-CSRF-Token": "other-csrf-token"},
+        )
+        self.assertEqual(registered.status_code, 302)
+        with other.session_transaction() as session:
+            session["csrf_token"] = "other-csrf-token"
+        update = other.put(
+            f"/api/tasks/{task_id}",
+            json={"title": "Unauthorized edit"},
+            headers={"X-CSRF-Token": "other-csrf-token"},
+        )
+        delete = other.delete(
+            f"/api/tasks/{task_id}",
+            headers={"X-CSRF-Token": "other-csrf-token"},
+        )
+        self.assertEqual(update.status_code, 404)
+        self.assertEqual(delete.status_code, 404)
+
     def test_stats_match_task_counts(self):
         response = self.client.get("/api/stats")
         self.assertEqual(response.status_code, 200)
