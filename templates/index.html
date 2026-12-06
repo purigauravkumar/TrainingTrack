@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="TrainingTrack — a focused task management workspace for internships and small projects.">
   <meta name="theme-color" content="#111827">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>TrainingTrack — Focused work, visible progress</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
@@ -23,7 +24,7 @@
         <button class="icon-btn" id="themeBtn" aria-label="Switch to dark mode" title="Toggle theme">◐</button>
         <button class="secondary" id="refreshBtn">↻ Refresh</button>
         <button class="primary" id="addBtn">+ New task</button>
-        <form method="post" action="{{ url_for('logout') }}" class="logout-form"><button class="ghost-btn" type="submit">Log out</button></form>
+        <form method="post" action="{{ url_for('logout') }}" class="logout-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="ghost-btn" type="submit">Log out</button></form>
       </div>
     </header>
 
