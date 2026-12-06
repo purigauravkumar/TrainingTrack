@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import os
+import secrets
 import sqlite3
 from datetime import date
 from pathlib import Path
 from typing import Any
 
-from flask import Flask, g, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, abort, g, jsonify, redirect, render_template, request, session, url_for
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -19,14 +22,49 @@ MAX_TITLE_LENGTH = 80
 MAX_CATEGORY_LENGTH = 40
 MAX_NOTES_LENGTH = 500
 
+secret_key = os.getenv("SECRET_KEY")
+if not secret_key:
+    raise RuntimeError("Set a strong SECRET_KEY environment variable before starting TrainingTrack.")
+
 app = Flask(__name__)
 app.config.update(
-    SECRET_KEY=os.getenv("SECRET_KEY", "trainingtrack-dev-secret-change-me"),
+    SECRET_KEY=secret_key,
     MAX_CONTENT_LENGTH=64 * 1024,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE", "0") == "1",
+    RATELIMIT_STORAGE_URI=os.getenv("RATELIMIT_STORAGE_URI", "memory://"),
+    RATELIMIT_HEADERS_ENABLED=True,
 )
+limiter = Limiter(get_remote_address, app=app, default_limits=[])
+
+
+def csrf_token() -> str:
+    """Return a per-session CSRF token for forms and JavaScript requests."""
+    token = session.get("csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["csrf_token"] = token
+    return token
+
+
+@app.context_processor
+def inject_csrf_token():
+    return {"csrf_token": csrf_token}
+
+
+@app.before_request
+def protect_state_changes():
+    """Reject cross-site state-changing requests without a valid session token."""
+    if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
+        return None
+    expected = session.get("csrf_token")
+    supplied = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
+    if not expected or not supplied or not secrets.compare_digest(expected, supplied):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "CSRF token missing or invalid"}), 400
+        abort(400, description="CSRF token missing or invalid")
+    return None
 
 
 def get_db() -> sqlite3.Connection:
@@ -193,20 +231,20 @@ def validate_task_payload(data: dict[str, Any], partial: bool = False) -> tuple[
         clean["category"] = value
 
     if "status" in data:
-        if data["status"] not in ALLOWED_STATUS:
+        if not isinstance(data["status"], str) or data["status"] not in ALLOWED_STATUS:
             return None, f"status must be one of: {', '.join(sorted(ALLOWED_STATUS))}"
         clean["status"] = data["status"]
 
     if "priority" in data:
-        if data["priority"] not in ALLOWED_PRIORITY:
+        if not isinstance(data["priority"], str) or data["priority"] not in ALLOWED_PRIORITY:
             return None, f"priority must be one of: {', '.join(sorted(ALLOWED_PRIORITY))}"
         clean["priority"] = data["priority"]
 
     if "due_date" in data:
-        value = data["due_date"] or ""
+        value = data["due_date"]
+        if not isinstance(value, str):
+            return None, "due_date must use YYYY-MM-DD format"
         if value:
-            if not isinstance(value, str):
-                return None, "due_date must use YYYY-MM-DD format"
             try:
                 date.fromisoformat(value)
             except ValueError:
@@ -252,6 +290,7 @@ def login():
 
 
 @app.post("/login")
+@limiter.limit("5 per minute")
 def login_post():
     email = str(request.form.get("email", "")).strip().lower()
     password = str(request.form.get("password", ""))
@@ -275,6 +314,7 @@ def register():
 
 
 @app.post("/register")
+@limiter.limit("3 per minute")
 def register_post():
     name = str(request.form.get("name", "")).strip()
     email = str(request.form.get("email", "")).strip().lower()
@@ -468,6 +508,13 @@ def health():
 @app.errorhandler(413)
 def request_too_large(error):
     return jsonify({"error": "request body is too large"}), 413
+
+
+@app.errorhandler(400)
+def bad_request(error):
+    if request.path.startswith("/api/"):
+        return jsonify({"error": getattr(error, "description", "bad request")}), 400
+    return error
 
 
 with app.app_context():
