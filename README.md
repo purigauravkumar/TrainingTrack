@@ -96,6 +96,7 @@ Optional configuration:
 | `COOKIE_SECURE` | Mark session cookie as HTTPS-only | `0` |
 | `TRAININGTRACK_DB` | Database file path | `trainingtrack.db` in the project directory |
 | `RATELIMIT_STORAGE_URI` | Flask-Limiter storage backend | `memory://` (single-process development only) |
+| `RATELIMIT_ENABLED` | Enable authentication rate limits | `1` (enabled) |
 
 ## API reference
 
