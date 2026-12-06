@@ -97,6 +97,7 @@ Optional configuration:
 | `TRAININGTRACK_DB` | Database file path | `trainingtrack.db` in the project directory |
 | `RATELIMIT_STORAGE_URI` | Flask-Limiter storage backend | `memory://` (single-process development only) |
 | `RATELIMIT_ENABLED` | Enable authentication rate limits | `1` (enabled) |
+| `TRUSTED_PROXY_HOPS` | Number of trusted reverse-proxy hops for client IP/protocol headers | `0` (trust no forwarded headers) |
 
 ## API reference
 
@@ -172,7 +173,7 @@ For a public HTTPS deployment, set `COOKIE_SECURE=1` and terminate TLS at a trus
 - SQL queries use parameters, and task reads/updates/deletes are scoped to the signed-in user.
 - A strong `SECRET_KEY` is mandatory; enable `COOKIE_SECURE=1` when serving over HTTPS.
 - CSRF tokens are required for all state-changing form and JSON API requests.
-- Login and registration are throttled (5 and 3 attempts per minute per client IP, respectively).
+- Login and registration are throttled (5 and 3 attempts per minute per client IP, respectively). Behind a reverse proxy, set `TRUSTED_PROXY_HOPS` to the exact number of trusted proxy hops; leave it at `0` if the app is directly exposed. Never trust forwarded headers from untrusted clients.
 - The default `memory://` rate-limit store is suitable only for a single-process development run. Configure a shared backend such as Redis through `RATELIMIT_STORAGE_URI` for multi-worker deployments; the provided Compose stack configures Redis.
 - Use a production WSGI server and HTTPS for deployment; Flask's built-in server is intended for local development.
 - This is a learning project, not a production security certification. Review deployment settings, logging, backups, monitoring, and abuse controls before public production use.
