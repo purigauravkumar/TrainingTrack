@@ -53,6 +53,23 @@ if trusted_proxy_hops:
 
 limiter = Limiter(get_remote_address, app=app, default_limits=[])
 
+// Baseline browser security policy. Inline scripts are intentionally disallowed;
+// inline style attributes remain allowed for the current templates.
+@app.after_request
+def add_security_headers(response):
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; base-uri 'self'; form-action 'self'; "
+        "frame-ancestors 'none'; object-src 'none'; script-src 'self'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "connect-src 'self'; upgrade-insecure-requests",
+    )
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
+
 
 def csrf_token() -> str:
     """Return a per-session CSRF token for forms and JavaScript requests."""
