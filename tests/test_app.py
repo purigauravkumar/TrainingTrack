@@ -36,6 +36,27 @@ class TrainingTrackTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             session["csrf_token"] = "test-csrf-token"
 
+    def test_security_headers_are_present(self):
+        response = self.client.get("/login")
+        policy = response.headers.get("Content-Security-Policy", "")
+        self.assertIn("default-src 'self'", policy)
+        self.assertIn("script-src 'self'", policy)
+        self.assertIn("frame-ancestors 'none'", policy)
+        self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
+        self.assertEqual(response.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin")
+        self.assertIn("geolocation=()", response.headers.get("Permissions-Policy", ""))
+
+    def test_oversized_state_changing_request_is_rejected(self):
+        response = self.client.post(
+            "/api/tasks",
+            data=("x" * (64 * 1024 + 1)),
+            content_type="application/json",
+            headers={"X-CSRF-Token": "test-csrf-token"},
+        )
+        self.assertEqual(response.status_code, 413)
+        self.assertIn("too large", response.get_json()["error"])
+
     def test_health_endpoint(self):
         response = self.client.get("/health")
         self.assertEqual(response.status_code, 200)
