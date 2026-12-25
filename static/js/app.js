@@ -231,6 +231,7 @@ function initialise() {
   $('taskForm').addEventListener('submit', saveTask);
   $('taskGrid').addEventListener('click', handleTaskAction);
   $('refreshBtn').addEventListener('click', load);
+  $('clearViewBtn').addEventListener('click', () => window.location.reload());
   $('search').addEventListener('keydown', (event) => { if (event.key === 'Enter') applyFilters(); });
   $('searchBtn').addEventListener('click', applyFilters);
   $('statusFilter').addEventListener('change', applyFilters);
