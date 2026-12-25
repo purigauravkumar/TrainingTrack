@@ -53,8 +53,8 @@ if trusted_proxy_hops:
 
 limiter = Limiter(get_remote_address, app=app, default_limits=[])
 
-// Baseline browser security policy. Inline scripts are intentionally disallowed;
-// inline style attributes remain allowed for the current templates.
+# Baseline browser security policy. Inline scripts are intentionally disallowed;
+# Inline style attributes remain allowed for the current templates.
 @app.after_request
 def add_security_headers(response):
     response.headers.setdefault(
